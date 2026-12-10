@@ -1,112 +1,104 @@
-# Document-Driven Chat Application with Streamlit and LlamaCPP
+# Document chat with LlamaCPP
 
-Welcome to the Document-Driven Chat Application repository! This project demonstrates how to create an interactive chat application that leverages the power of AI and machine learning to provide insights and interactions based on uploaded documents. The application is built using Streamlit, LlamaCPP, and FAISS.
+A small Streamlit app that answers questions about one text file. You upload a `.txt` or `.md` file, the app cuts it into chunks, and two small models running on your own computer through llama.cpp find the right chunks and write an answer. No API key, no graphics card, and nothing leaves your machine.
 
-## Table of Contents
-- [Introduction](#introduction)
-- [Features](#features)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Configuration](#configuration)
-- [How It Works](#how-it-works)
-- [Contributing](#contributing)
-- [License](#license)
+This is a 2024 learning project. It follows Fabio Matricardi's tutorial and his `llamacppChatDocs` code (see Credits). It is for anyone who wants to see, in a few hundred lines, how retrieval augmented generation (RAG) works end to end.
 
-## Introduction
+Project page: https://rafsunsheikh.github.io/learning_llm/
 
-In the rapidly evolving world of AI and machine learning, integrating advanced models with user-friendly applications is becoming increasingly important. This repository provides a guide to building a document-driven chat application using Streamlit and LlamaCPP. The application allows users to upload text documents and interact with them through a chat interface powered by LlamaCPP embeddings and the Qwen-0.5B-Chat model.
+Article: [Building a Document-Driven Chat Application with Streamlit and LlamaCPP](https://medium.com/gopenai/building-a-document-driven-chat-application-with-streamlit-and-llamacpp-d8c62a4e842b)
 
-## Features
+## How it works
 
-- **Document Upload:** Upload text documents (`.txt` or `.md`) for analysis.
-- **Chat Interface:** Interact with the document through a chat interface.
-- **AI-Powered Responses:** Utilize the Qwen-0.5B-Chat model for intelligent responses.
-- **Document Embeddings:** Generate embeddings for documents using LlamaCPP.
-- **Efficient Retrieval:** Use FAISS for efficient document retrieval during chat interactions.
+1. The app reads your file and cuts it into chunks of about 150 tokens.
+2. The embedding model, all-MiniLM-L6-v2, turns each chunk into 384 numbers. FAISS stores them.
+3. Your question is turned into numbers the same way, and FAISS picks the four closest chunks.
+4. The chat model, Qwen2-0.5B-Instruct, reads those chunks and your question and writes the answer. The app shows the chunks under the answer.
 
-## Installation
+## What is in this repo
 
-### Prerequisites
+| Path | What it is |
+| --- | --- |
+| `codes/llamacppChatDocs/web_app_llamacpp_chat_with_docs.py` | The Streamlit app |
+| `codes/llamacppChatDocs/rag.py` | The split, prompt and answer steps, kept apart so they can be tested |
+| `codes/llamacppChatDocs/ask.py` | Ask a file questions from the command line, without the web app |
+| `codes/llamacppChatDocs/sample_doc.md` | A short note about the app, used as the sample file |
+| `codes/llamacppChatDocs/1_rag_with_llama_cpp.ipynb` | The original step by step notebook |
+| `tests/test_rag.py` | Four pytest tests |
+| `docs/` | The project page |
 
-- Python 3.7+
-- Streamlit
-- pip
+## How to run
 
-### Install Dependencies
-
-To install the necessary dependencies, run:
+You need Python 3.10 or newer and about 580 MB of disk space for the two model files.
 
 ```bash
-pip install streamlit rich tiktoken langchain llama-cpp faiss-cpu
+git clone https://github.com/rafsunsheikh/learning_llm.git
+cd learning_llm
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-## Usage
-
-### Running the Application
-
-1. Clone the repository:
+Download the two models into `codes/llamacppChatDocs/models/`:
 
 ```bash
-git clone https://github.com/yourusername/document-driven-chat.git
-cd document-driven-chat
+cd codes/llamacppChatDocs
+mkdir -p models && cd models
+curl -LO https://huggingface.co/leliuga/all-MiniLM-L6-v2-GGUF/resolve/main/all-MiniLM-L6-v2.F16.gguf
+curl -LO https://huggingface.co/Qwen/Qwen2-0.5B-Instruct-GGUF/resolve/main/qwen2-0_5b-instruct-q8_0.gguf
+cd ..
 ```
 
-2. Run the Streamlit application:
+If you keep the models somewhere else, set `EMBED_MODEL_PATH` and `CHAT_MODEL_PATH` to the two files.
+
+Start the web app and open http://localhost:8501:
 
 ```bash
-streamlit run app.py
+streamlit run web_app_llamacpp_chat_with_docs.py
 ```
 
-3. Open your web browser and go to `http://localhost:8501` to access the application.
+Or ask from the command line:
 
-## Configuration
-
-### Embeddings and Chat Model
-
-Ensure you have the necessary model files and update the paths in the `create_embeddings` and `create_chat` functions:
-
-```python
-@st.cache_resource 
-def create_embeddings():   
-    embpath = "/path/to/all-MiniLM-L6-v2.F16.gguf"
-    embeddings = LlamaCppEmbeddings(model_path=embpath)
-    return embeddings
-
-@st.cache_resource 
-def create_chat():   
-    qwen05b = Llama(
-                model_path='/path/to/qwen2-0_5b-instruct-q8_0.gguf',
-                n_gpu_layers=0,
-                temperature=0.1,
-                top_p=0.5,
-                n_ctx=8192,
-                max_tokens=600,
-                repeat_penalty=1.7,
-                stop=["", "Instruction:", "### Instruction:", "###<user>", "</user>"],
-                verbose=False)
-    return qwen05b
+```bash
+python ask.py sample_doc.md "Which model writes the answers?" "Can I upload a PDF?"
 ```
 
-## How It Works
+Run the tests from the top folder (the last test is skipped if the models are not downloaded):
 
-1. **Document Upload:** Users upload a text document which is read and split into chunks.
-2. **Embeddings:** The chunks are converted into embeddings using LlamaCPP.
-3. **Vector Store:** A FAISS vector store is created for efficient retrieval.
-4. **Chat Interaction:** Users interact with the document through a chat interface. The chat model generates responses based on the document content.
-
-## Contributing
-
-Contributions are welcome! If you'd like to contribute, please fork the repository and create a pull request.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/fooBar`)
-3. Commit your changes (`git commit -am 'Add some fooBar'`)
-4. Push to the branch (`git push origin feature/fooBar`)
-5. Create a new Pull Request
-
-## License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+```bash
+pytest -q tests
 ```
 
-Feel free to customize the sections and content according to your project's specific details and requirements.
+## Limits
+
+- Plain text only. Save a PDF or Word file as `.txt` first.
+- The chat model is very small (about half a billion parameters), so it is often wrong. In a test run on the sample file it answered 1 of 4 questions correctly. It said "Yes" to "Do I need a graphics card?" even though the right chunk, which says no graphics card is needed, was ranked first. Always read the chunks shown under the answer.
+- The splitter counts tokens, not sentences, so it can cut a sentence in two. That can split the answer across two chunks.
+- Each question and answer is added to `chathistory-KSDOCS.txt` in the app folder. Delete it if you do not want a record.
+
+## What changed in 2026
+
+The app did not start on current libraries. These small fixes were made:
+
+- The text splitter import moved to `langchain_text_splitters`.
+- The model paths were placeholders. They now point to a `models` folder or the two environment variables.
+- Each question used to add the whole prompt, with all the retrieved text, to the chat history on screen. Each question now gets its own fresh prompt.
+- The upload is read in memory instead of being written to disk, and the chunks are built once per file.
+- The reset button now returns to the greeting and clears the file.
+- The remote thumbnail image in the sidebar was removed, so the app makes no outside requests.
+- `rag.py`, `ask.py`, a sample file and tests were added.
+
+## Credits
+
+- **Fabio Matricardi**: the app is adapted from his [llamacppChatDocs](https://github.com/fabiomatricardi/llamacppChatDocs) repository and tutorial. That repository does not state a licence, so his code is not covered by this repo's MIT licence; the credit is given here.
+- **Qwen2-0.5B-Instruct** by the Qwen team, GGUF from [Qwen/Qwen2-0.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2-0.5B-Instruct-GGUF). Apache 2.0.
+- **all-MiniLM-L6-v2** by [sentence-transformers](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), GGUF from [leliuga/all-MiniLM-L6-v2-GGUF](https://huggingface.co/leliuga/all-MiniLM-L6-v2-GGUF). Apache 2.0.
+- [llama.cpp](https://github.com/ggerganov/llama.cpp) and [llama-cpp-python](https://github.com/abetlen/llama-cpp-python). MIT.
+- [LangChain](https://github.com/langchain-ai/langchain). MIT.
+- [FAISS](https://github.com/facebookresearch/faiss) by Meta. MIT.
+- [Streamlit](https://streamlit.io). Apache 2.0.
+- The project page uses the Hanken Grotesk typeface, SIL Open Font Licence (see `docs/assets/fonts/OFL.txt`).
+- The file `What is Entrepreneurship 5 Factors Affecting Ent.txt` is a copy of a Medium article by Lynsey PT (Adamo Software), used as test text in the notebook. It belongs to its author.
+
+## Licence
+
+MIT for the code written for this repo. See [LICENSE](LICENSE). Parts adapted from other authors, the models and the libraries keep their own terms, listed above.

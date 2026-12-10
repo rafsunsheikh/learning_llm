@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document chat with LlamaCPP · learning_llm</title>
+<meta name="description" content="A small Streamlit app that answers questions about one text file with two tiny models running on your own computer through llama.cpp.">
+<link rel="canonical" href="https://rafsunsheikh.github.io/learning_llm/">
+<meta property="og:title" content="Document chat with LlamaCPP">
+<meta property="og:description" content="Ask one text file questions with two small models that run on your own computer.">
+<meta property="og:image" content="https://rafsunsheikh.github.io/learning_llm/assets/app-answer.webp">
+<link rel="preload" href="assets/fonts/hanken-grotesk-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"Hanken Grotesk";src:url("assets/fonts/hanken-grotesk-latin-400.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Hanken Grotesk";src:url("assets/fonts/hanken-grotesk-latin-500.woff2") format("woff2");font-weight:500;font-display:swap}
+:root{
+  --bg:#a6b3bc;--surface:#b2bdc5;--ink:#1c1c1c;--muted:#2f383f;
+  --accent:#2c3620;--accent-ink:#e3e2da;
+  --sage:#b7c8be;--blush:#d6c4b8;--slate:#a6b3bc;--olive:#2c3620;
+  --step-small:clamp(.875rem,.85rem + .1vw,.9375rem);
+  --step-body:clamp(1.0625rem,1rem + .25vw,1.1875rem);
+  --step-lead:clamp(1.25rem,1.1rem + .7vw,1.625rem);
+  --step-head:clamp(2.25rem,1.3rem + 3.6vw,4.5rem);
+  --step-hero:clamp(3rem,1.6rem + 5.2vw,6rem);
+  --step-card:clamp(1.25rem,1rem + .8vw,1.75rem);
+  --m:clamp(20px,3vw,40px);
+  --cut:clamp(28px,4vw,64px);
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font:400 var(--step-body)/1.5 "Hanken Grotesk",system-ui,sans-serif;letter-spacing:-.005em;overflow-x:hidden}
+::selection{background:var(--olive);color:var(--accent-ink)}
+img{display:block;max-width:100%;height:auto}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:.08em}
+a:hover{text-decoration-thickness:.14em}
+:focus-visible{outline:3px solid var(--olive);outline-offset:3px}
+.wrap{padding-inline:var(--m)}
+h1,h2,h3{font-weight:500;letter-spacing:-.035em;line-height:.98;text-wrap:balance}
+h2{font-size:var(--step-head);max-width:18ch}
+p{max-width:62ch}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
+.cut{clip-path:polygon(var(--cut) 0,100% 0,100% 100%,0 100%,0 var(--cut))}
+.btn{display:inline-flex;align-items:center;gap:.5em;min-height:48px;padding:.7em 1.3em;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:500;clip-path:polygon(14px 0,100% 0,100% 100%,0 100%,0 14px);transition:transform .25s var(--ease),background .25s}
+.btn:hover{background:#1f2717;transform:translateY(-2px)}
+.btn:active{transform:translateY(1px)}
+.btn svg{width:1.1em;height:1.1em}
+.link{min-height:44px;display:inline-flex;align-items:center;font-weight:500}
+
+/* nav */
+nav{display:flex;justify-content:space-between;align-items:center;padding-block:22px;gap:16px}
+.mark{font-weight:500;font-size:1.125rem;text-decoration:none;letter-spacing:-.02em;min-height:44px;display:inline-flex;align-items:center}
+nav ul{list-style:none;display:flex;gap:clamp(12px,2.4vw,32px);padding:0;font-size:var(--step-small)}
+nav ul a{text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+nav ul a:hover{text-decoration:underline}
+
+/* hero */
+.hero{position:relative;min-height:min(100svh,980px);display:grid;grid-template-columns:repeat(12,1fr);column-gap:24px;align-content:start;padding-bottom:0}
+.hero-copy{grid-column:1/8;padding-top:clamp(40px,9vh,120px);position:relative;z-index:2}
+.hero h1{font-size:var(--step-hero);letter-spacing:-.04em;line-height:.92;max-width:11ch}
+.hero .lead{font-size:var(--step-lead);line-height:1.35;margin-top:36px;max-width:36ch}
+.hero .actions{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;margin-top:32px}
+.stage{color:var(--accent-ink);grid-column:5/-1;margin-right:calc(var(--m)*-1);margin-top:clamp(-120px,-8vw,-40px);background:var(--olive);padding:56px 0 0 56px;--cut:clamp(72px,10vw,160px);overflow:hidden;height:clamp(400px,60vh,640px);align-self:end}
+.stage img{width:100%;max-width:none;width:min(1100px,100%);clip-path:inset(0 100% 0 0);transform:scale(1.12);transform-origin:left top;animation:shutter 1.1s var(--ease) .25s forwards}
+@keyframes shutter{to{clip-path:inset(0 0 0 0);transform:scale(1)}}
+.stage figcaption{position:absolute;left:-9999px}
+
+/* chunks bar */
+section{padding-top:clamp(88px,11vw,160px)}
+.bar{display:flex;gap:6px;margin-top:64px;min-height:22vh}
+.seg{position:relative;padding:20px 22px;color:var(--ink);display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-width:12%}
+.seg:nth-child(1){background:var(--sage)}
+.seg:nth-child(2){background:var(--blush)}
+.seg:nth-child(3){background:var(--surface)}
+.seg:nth-child(4){background:var(--olive);color:var(--accent-ink)}
+.seg:not(:first-child){clip-path:polygon(18px 0,100% 0,100% 100%,0 100%,0 18px)}
+.seg b{font-weight:500;font-size:var(--step-card);line-height:1.1;letter-spacing:-.02em}
+.seg span{font-size:var(--step-small)}
+.under{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:40px;padding:0;list-style:none}
+.under li{max-width:26ch}
+.under strong{font-weight:500}
+.joint{margin-top:56px;display:grid;grid-template-columns:1fr 1fr;gap:24px 48px;align-items:start}
+.joint blockquote{font-size:var(--step-lead);line-height:1.3;max-width:28ch}
+.joint blockquote em{font-style:normal;background:var(--olive);color:var(--accent-ink);padding:0 .25em}
+
+/* run */
+.run{display:grid;grid-template-columns:5fr 7fr;gap:24px 48px;margin-top:56px;align-items:start}
+.qs{list-style:none;padding:0;display:flex;flex-direction:column;gap:4px}
+.qs button{all:unset;cursor:pointer;display:block;font-size:var(--step-lead);line-height:1.2;letter-spacing:-.02em;font-weight:500;padding:10px 0 10px 28px;color:var(--muted);position:relative;transition:color .2s}
+.qs button::before{content:"";position:absolute;left:0;top:.62em;width:14px;height:14px;background:transparent;clip-path:polygon(5px 0,100% 0,100% 100%,0 100%,0 5px);transition:background .2s,transform .3s var(--ease)}
+.qs button:hover{color:var(--ink)}
+.qs button[aria-selected="true"]{color:var(--ink)}
+.qs button[aria-selected="true"]::before{background:var(--olive);transform:scale(1.15)}
+.qs button:focus-visible{outline:3px solid var(--olive);outline-offset:2px}
+.panel{background:var(--surface);padding:clamp(24px,3vw,40px);--cut:40px}
+.panel[hidden]{display:none}
+.panel h3{font-size:var(--step-small);letter-spacing:0;font-weight:500;line-height:1.4;margin-bottom:6px;color:var(--muted)}
+.answer{font-size:var(--step-lead);line-height:1.3;font-weight:500;margin-bottom:24px}
+.verdict{display:inline-block;padding:.2em .6em;font-weight:500;margin-bottom:12px}
+.verdict.ok{background:var(--sage)}
+.verdict.bad{background:var(--blush)}
+.rank{list-style:none;padding:0;display:flex;gap:6px;margin-top:20px}
+.rank li{flex:1;min-height:92px;padding:12px;font-size:var(--step-small);line-height:1.3;background:var(--bg);clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
+.rank li.has{background:var(--olive);color:var(--accent-ink)}
+.rank li small{display:block;font-size:var(--step-small);opacity:1;margin-bottom:4px;font-weight:500}
+.meta{margin-top:20px;font-size:var(--step-small)}
+.score{margin-top:40px;font-size:var(--step-lead);line-height:1.3;max-width:30ch}
+
+/* screens */
+.screens{display:grid;grid-template-columns:7fr 5fr;gap:24px;margin-top:56px;align-items:end}
+.screens figure{background:var(--sage);padding:clamp(20px,3vw,40px) 0 0 clamp(20px,3vw,40px);overflow:hidden}
+.screens figure:nth-child(2){background:var(--blush)}
+.screens figure.phone{background:var(--olive);padding:32px 32px 0;display:flex;justify-content:center}
+.screens figure.phone img{width:min(300px,100%)}
+.screens .col{display:grid;gap:24px}
+.screens figcaption{padding:14px 20px 18px 0;font-size:var(--step-small);background:inherit}
+.screens figure.phone figcaption{color:var(--accent-ink)}
+.phone{flex-direction:column;align-items:center}
+
+/* changes */
+.changes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:56px;list-style:none;padding:0}
+.changes li{padding:32px;min-height:240px;display:flex;flex-direction:column;gap:12px}
+.changes li:nth-child(3n+1){background:var(--sage)}
+.changes li:nth-child(3n+2){background:var(--blush)}
+.changes li:nth-child(3n){background:var(--surface)}
+.changes h3{font-size:var(--step-card);line-height:1.1;letter-spacing:-.02em}
+
+/* credits */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:0}
+.tile{background:var(--surface);padding:24px;aspect-ratio:3/2;display:flex;flex-direction:column;justify-content:space-between;gap:8px;text-decoration:none;transition:background .2s}
+a.tile:hover{background:var(--sage)}
+.tile b{font-weight:500;font-size:var(--step-card);line-height:1.1;letter-spacing:-.02em}
+.tile span{font-size:var(--step-small)}
+.tile.head{grid-column:span 2;grid-row:span 2;aspect-ratio:auto;background:var(--olive);color:var(--accent-ink);--cut:48px}
+.tile.head h2{font-size:var(--step-head)}
+
+/* run it */
+.runit{display:grid;grid-template-columns:5fr 7fr;gap:24px 48px;margin-top:56px;align-items:start}
+pre{background:var(--ink);color:#e9ece6;padding:28px;overflow-x:auto;line-height:1.6;font-size:var(--step-small);clip-path:polygon(24px 0,100% 0,100% 100%,0 100%,0 24px)}
+pre .c{color:#b9c4b0}
+.runit ul{padding-left:1.1em;display:grid;gap:10px;margin-top:20px}
+
+/* footer */
+footer{margin-top:clamp(88px,11vw,160px);background:var(--olive);color:var(--accent-ink);padding:clamp(40px,6vw,80px) var(--m) 32px}
+.sign{font-size:var(--step-lead);line-height:1.3;max-width:34ch;margin-bottom:48px}
+.blocks{display:flex;gap:4px;align-items:flex-end;height:30svh;min-height:180px;max-height:320px}
+.blocks span{flex:1;background:var(--accent-ink);color:var(--olive);display:flex;align-items:flex-end;justify-content:center;font-weight:500;font-size:clamp(1.25rem,.5rem + 3vw,4rem);line-height:1;padding-bottom:.25em;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
+.blocks span:nth-child(3n+2){background:var(--sage)}
+.blocks span:nth-child(3n){background:var(--blush)}
+.foot{display:grid;grid-template-columns:repeat(12,1fr);gap:24px;margin-top:56px;font-size:var(--step-small)}
+.foot ul{list-style:none;padding:0;display:grid;gap:2px}
+.foot a{min-height:32px;display:inline-flex;align-items:center}
+.foot .a{grid-column:1/5}.foot .b{grid-column:5/9}.foot .c2{grid-column:9/-1}
+.foot p{max-width:46ch}
+.legal{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:48px;font-size:var(--step-small);flex-wrap:wrap}
+.legal .btn{background:var(--accent-ink);color:var(--olive)}
+
+/* entrances: content stays visible without script */
+.js .rise{opacity:0;transform:translateY(24px);transition:opacity .7s var(--ease),transform .7s var(--ease);transition-delay:calc(var(--i,0)*75ms)}
+.js .rise.in{opacity:1;transform:none}
+
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr;min-height:auto}
+  .hero-copy,.stage{grid-column:1/-1}
+  .hero h1{font-size:clamp(2.75rem,12vw,4.5rem)}
+  .stage{margin-top:48px;margin-left:calc(var(--m)*-1);padding:16px 0 0 16px;height:auto;--cut:72px}
+  .stage img{width:760px;max-width:none}
+  .bar{flex-direction:column;min-height:0}
+  .seg{min-height:96px}
+  .seg:not(:first-child){clip-path:polygon(14px 0,100% 0,100% 100%,0 100%,0 14px)}
+  .under{grid-template-columns:1fr 1fr}
+  .joint,.run,.screens,.runit{grid-template-columns:1fr}
+  .changes{grid-template-columns:1fr}
+  .changes li{min-height:0}
+  .tiles{grid-template-columns:1fr 1fr;gap:6px}
+  .tile.head{grid-column:1/-1}
+  .tile{aspect-ratio:auto;min-height:120px}
+  .foot .a,.foot .b{grid-column:span 6}.foot .c2{grid-column:1/-1}
+  .blocks{height:22svh;min-height:140px}
+  .blocks span{font-size:clamp(1rem,5vw,2rem)}
+}
+@media (max-width:520px){
+  nav ul li:not(:last-child){display:none}
+  .under{grid-template-columns:1fr}
+  .rank{flex-wrap:wrap}
+  .rank li{flex:1 1 45%}
+  .blocks{gap:3px}
+  .blocks span{clip-path:none;font-size:5.4vw}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .stage img{animation:none;clip-path:none;transform:none}
+  .js .rise{opacity:1;transform:none;transition:none}
+  .btn,.qs button::before{transition:none}
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <nav aria-label="Main">
+    <a class="mark" href="#top">learning_llm</a>
+    <ul>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#run">A real run</a></li>
+      <li><a href="#credits">Credits</a></li>
+      <li><a href="https://github.com/rafsunsheikh/learning_llm">GitHub</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="top">
+<div class="hero wrap">
+  <div class="hero-copy">
+    <h1>Talk to a text file, offline</h1>
+    <p class="lead">A small Streamlit app that answers questions about one .txt or .md file. Two tiny models do the work on your own computer through llama.cpp, so nothing leaves your machine.</p>
+    <div class="actions">
+      <a class="btn" href="https://github.com/rafsunsheikh/learning_llm"><svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>View the code on GitHub</a>
+      <a class="link" href="#run">See a real run</a>
+    </div>
+  </div>
+  <figure class="stage cut">
+    <img src="assets/app-answer.webp" width="1600" height="1000" alt="The app in a browser. A file called sample_doc.md is uploaded in the sidebar. The user asked which model writes the answers, the app replied Qwen2-0.5B-Instruct, and below the reply it lists the text chunks it used.">
+    <figcaption>The app answering a question about the sample document.</figcaption>
+  </figure>
+</div>
+
+<section id="how" class="wrap">
+  <h2 class="rise">One file, cut into four chunks</h2>
+  <div class="bar" role="img" aria-label="The sample document split into four chunks of 588, 538, 599 and 41 characters.">
+    <div class="seg rise" style="flex-grow:588;--i:1"><b>How the document chat app works…</b><span>588 characters</span></div>
+    <div class="seg rise" style="flex-grow:538;--i:2"><b>…second model is Qwen2…</b><span>538 characters</span></div>
+    <div class="seg rise" style="flex-grow:599;--i:3"><b>…The question is turned into numbers…</b><span>599 characters</span></div>
+    <div class="seg rise" style="flex-grow:120;--i:4"><b>…Word files…</b><span>41 characters</span></div>
+  </div>
+  <ol class="under">
+    <li class="rise" style="--i:1"><strong>First</strong> the app reads your .txt or .md file and cuts it into chunks of about 150 tokens.</li>
+    <li class="rise" style="--i:2"><strong>Then</strong> all-MiniLM-L6-v2 turns each chunk into 384 numbers, and FAISS stores them.</li>
+    <li class="rise" style="--i:3"><strong>When you ask,</strong> your question becomes numbers too, and FAISS picks the four closest chunks.</li>
+    <li class="rise" style="--i:4"><strong>Last,</strong> Qwen2-0.5B-Instruct reads those chunks and your question and writes the answer.</li>
+  </ol>
+  <div class="joint">
+    <blockquote class="rise">The splitter counts tokens, not sentences. In the sample file it cut one sentence in two: <em>“so PDF or | Word files must be saved as text”</em>.</blockquote>
+    <p class="rise" style="--i:1">That cut matters. The bar above is the real split of <a href="https://github.com/rafsunsheikh/learning_llm/blob/main/codes/llamacppChatDocs/sample_doc.md">sample_doc.md</a>, the short note that ships with the app. When someone asks whether a PDF works, the answer sits across the last two chunks, and the small chat model has to put it back together. The next section shows what happened.</p>
+  </div>
+</section>
+
+<section id="run" class="wrap">
+  <h2 class="rise">Four questions, one right answer</h2>
+  <div class="run">
+    <div>
+      <ul class="qs" role="tablist" aria-label="Questions asked in the recorded run">
+        <li><button role="tab" id="t1" aria-controls="p1" aria-selected="true">Which model writes the answers?</button></li>
+        <li><button role="tab" id="t2" aria-controls="p2" aria-selected="false">How big is each chunk?</button></li>
+        <li><button role="tab" id="t3" aria-controls="p3" aria-selected="false">Do I need a graphics card?</button></li>
+        <li><button role="tab" id="t4" aria-controls="p4" aria-selected="false">Can I upload a PDF?</button></li>
+      </ul>
+      <p class="score">This is a real run, not a mock up. The app's own settings, the sample file, and every answer copied as the model wrote it.</p>
+    </div>
+    <div>
+      <div class="panel cut" role="tabpanel" id="p1" aria-labelledby="t1">
+        <span class="verdict ok">Right</span>
+        <h3>The model answered</h3>
+        <p class="answer">“Qwen2-0.5B-Instruct”</p>
+        <h3>Chunks it was given, best match first</h3>
+        <ol class="rank"><li class="has"><small>Has the answer</small>…second model is Qwen2…</li><li>…Word files…</li><li>…The question is turned into numbers…</li><li>How the document chat app works…</li></ol>
+      </div>
+      <div class="panel cut" role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+        <span class="verdict bad">Wrong</span>
+        <h3>The model answered</h3>
+        <p class="answer">“The question is turned into numbers by the same embedding model.”</p>
+        <h3>Chunks it was given, best match first</h3>
+        <ol class="rank"><li>…The question is turned into numbers…</li><li>…Word files…</li><li>How the document chat app works…</li><li class="has"><small>Has the answer</small>…second model is Qwen2…</li></ol>
+        <p class="meta">The file says “chunks of about 150 tokens each”. That line was ranked last, and the model copied a line from the chunk ranked first.</p>
+      </div>
+      <div class="panel cut" role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+        <span class="verdict bad">Wrong</span>
+        <h3>The model answered</h3>
+        <p class="answer">“Yes”</p>
+        <h3>Chunks it was given, best match first</h3>
+        <ol class="rank"><li class="has"><small>Has the answer</small>…second model is Qwen2…</li><li>…Word files…</li><li>How the document chat app works…</li><li>…The question is turned into numbers…</li></ol>
+        <p class="meta">The right chunk came first and says “It runs on the CPU, so no graphics card is needed.” The model still said yes.</p>
+      </div>
+      <div class="panel cut" role="tabpanel" id="p4" aria-labelledby="t4" hidden>
+        <span class="verdict bad">Wrong</span>
+        <h3>The model answered</h3>
+        <p class="answer">“Yes, you can upload a PDF.”</p>
+        <h3>Chunks it was given, best match first</h3>
+        <ol class="rank"><li>How the document chat app works…</li><li class="has"><small>Half the answer</small>…Word files…</li><li class="has"><small>Half the answer</small>…The question is turned into numbers…</li><li>…second model is Qwen2…</li></ol>
+        <p class="meta">The file says “The app reads plain text only, so PDF or Word files must be saved as text first.” The splitter cut that sentence across two chunks.</p>
+      </div>
+      <p class="meta">Run on an Apple M1 Max laptop, CPU only, with the app's settings: 150 token chunks, four chunks per question, temperature 0.1. A model with half a billion parameters is fast and small, and it shows: always read the chunks beside the answer.</p>
+    </div>
+  </div>
+</section>
+
+<section id="screens" class="wrap">
+  <h2 class="rise">The app, as it runs</h2>
+  <div class="screens">
+    <figure class="rise">
+      <img src="assets/app-uploaded.webp" width="1600" height="1000" loading="lazy" alt="The app before any question. The sidebar says Embeddings OK, ready to chat, and the main area greets the user.">
+      <figcaption>After the upload: the file is split and embedded, and the chat is ready.</figcaption>
+    </figure>
+    <div class="col">
+      <figure class="rise" style="--i:1">
+        <img src="assets/app-chunks.webp" width="1600" height="1000" loading="lazy" alt="The list of retrieved chunks the app shows under each answer, with each chunk's text and source file.">
+        <figcaption>Every answer comes with the chunks it was built from.</figcaption>
+      </figure>
+    </div>
+  </div>
+  <div class="screens" style="margin-top:24px;grid-template-columns:5fr 7fr">
+    <figure class="phone rise">
+      <img src="assets/app-phone.webp" width="739" height="1600" loading="lazy" alt="The same app on a narrow phone screen, showing the answer and the first retrieved chunk.">
+      <figcaption>Streamlit's layout also works on a phone screen.</figcaption>
+    </figure>
+    <div>
+      <p class="rise" style="font-size:var(--step-lead);line-height:1.35;max-width:30ch">Upload a file in the sidebar, then ask in the chat box. The sidebar shows how long the last answer took, and a reset button clears the file and the chat.</p>
+      <p class="rise" style="--i:1;margin-top:20px">Each question and answer is also written to a local file, chathistory-KSDOCS.txt, so you can read a session back later. The uploaded file itself is read in memory and never saved to disk.</p>
+    </div>
+  </div>
+</section>
+
+<section id="changes" class="wrap">
+  <h2 class="rise">What was fixed in 2026</h2>
+  <p class="rise" style="margin-top:24px">The app was written in 2024. Run again on current libraries, it would not start. These are the small fixes, each one explained in the code and checked by a test.</p>
+  <ul class="changes">
+    <li class="rise"><h3>It starts again</h3><p>LangChain moved its text splitter. The old import failed with “No module named langchain.text_splitter”, so the app now imports it from langchain_text_splitters.</p></li>
+    <li class="rise" style="--i:1"><h3>Model paths you can set</h3><p>The paths were a placeholder, /file_path/… . The app now looks in a models folder next to it, or in EMBED_MODEL_PATH and CHAT_MODEL_PATH.</p></li>
+    <li class="rise" style="--i:2"><h3>A clean chat history</h3><p>Each question used to add the whole prompt, with all the retrieved text, to the chat on screen. Now every question gets its own fresh prompt.</p></li>
+    <li class="rise"><h3>No files written from uploads</h3><p>The upload was saved to disk under the name the browser sent. It is now read in memory, and the chunks are built once per file, not on every message.</p></li>
+    <li class="rise" style="--i:1"><h3>Reset works</h3><p>Reset used to show the hidden system prompt as a chat message. It now returns to the greeting and clears the file.</p></li>
+    <li class="rise" style="--i:2"><h3>Tests</h3><p>Four pytest tests: three with a stand-in model, and one that loads the real models and asks the sample file a question.</p></li>
+  </ul>
+</section>
+
+<section id="credits" class="wrap">
+  <div class="tiles">
+    <div class="tile head cut rise"><h2>Built on</h2><span>This was a learning project. The app follows a tutorial and uses free, open models and libraries.</span></div>
+    <a class="tile rise" style="--i:1" href="https://github.com/fabiomatricardi/llamacppChatDocs"><b>Fabio Matricardi</b><span>The app is adapted from his llamacppChatDocs repository and tutorial.</span></a>
+    <a class="tile rise" style="--i:2" href="https://huggingface.co/Qwen/Qwen2-0.5B-Instruct-GGUF"><b>Qwen2-0.5B-Instruct</b><span>Chat model by the Qwen team. Apache 2.0.</span></a>
+    <a class="tile rise" href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2"><b>all-MiniLM-L6-v2</b><span>Embedding model by sentence-transformers, GGUF by leliuga. Apache 2.0.</span></a>
+    <a class="tile rise" style="--i:1" href="https://github.com/abetlen/llama-cpp-python"><b>llama.cpp</b><span>Through llama-cpp-python. MIT.</span></a>
+    <a class="tile rise" style="--i:2" href="https://github.com/facebookresearch/faiss"><b>FAISS</b><span>Vector search by Meta. MIT.</span></a>
+    <a class="tile rise" style="--i:3" href="https://github.com/langchain-ai/langchain"><b>LangChain</b><span>Splitter, loader and retriever. MIT.</span></a>
+    <a class="tile rise" href="https://streamlit.io"><b>Streamlit</b><span>The web app. Apache 2.0.</span></a>
+    <a class="tile rise" style="--i:1" href="https://fonts.google.com/specimen/Hanken+Grotesk"><b>Hanken Grotesk</b><span>The typeface on this page. SIL Open Font Licence.</span></a>
+  </div>
+</section>
+
+<section id="start" class="wrap">
+  <h2 class="rise">Run it on your computer</h2>
+  <div class="runit">
+    <div class="rise">
+      <p>You need Python 3.10 or newer and about 580 MB of disk space for the two model files. No graphics card and no API key.</p>
+      <ul>
+        <li>Answers take a few seconds each on a laptop CPU.</li>
+        <li>Plain text only: save a PDF or Word file as .txt first.</li>
+        <li>Check every answer against the chunks shown beside it.</li>
+      </ul>
+      <p style="margin-top:28px"><a class="btn" href="https://github.com/rafsunsheikh/learning_llm#readme">Read the full guide</a></p>
+    </div>
+<pre class="rise" style="--i:1"><code><span class="c"># get the code and the libraries</span>
+git clone https://github.com/rafsunsheikh/learning_llm.git
+cd learning_llm
+pip install -r requirements.txt
+
+<span class="c"># download the two models (about 580 MB)</span>
+cd codes/llamacppChatDocs
+mkdir -p models &amp;&amp; cd models
+curl -LO https://huggingface.co/leliuga/all-MiniLM-L6-v2-GGUF/resolve/main/all-MiniLM-L6-v2.F16.gguf
+curl -LO https://huggingface.co/Qwen/Qwen2-0.5B-Instruct-GGUF/resolve/main/qwen2-0_5b-instruct-q8_0.gguf
+cd ..
+
+<span class="c"># start the app, then open http://localhost:8501</span>
+streamlit run web_app_llamacpp_chat_with_docs.py</code></pre>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p class="sign">Document chat with LlamaCPP. A 2024 learning project by Md Rafsun Sheikh.</p>
+  <div class="blocks" aria-hidden="true">
+    <span style="height:72%">l</span><span style="height:88%">e</span><span style="height:64%">a</span><span style="height:100%">r</span><span style="height:80%">n</span><span style="height:68%">i</span><span style="height:92%">n</span><span style="height:76%">g</span><span style="height:60%">_</span><span style="height:96%">l</span><span style="height:70%">l</span><span style="height:84%">m</span>
+  </div>
+  <div class="foot">
+    <ul class="a">
+      <li><a href="https://github.com/rafsunsheikh/learning_llm">Code on GitHub</a></li>
+      <li><a href="https://github.com/rafsunsheikh/learning_llm/blob/main/codes/llamacppChatDocs/1_rag_with_llama_cpp.ipynb">The notebook</a></li>
+      <li><a href="https://medium.com/gopenai/building-a-document-driven-chat-application-with-streamlit-and-llamacpp-d8c62a4e842b">Article on Medium</a></li>
+    </ul>
+    <ul class="b">
+      <li><a href="https://rafsunsheikh.github.io/">Md Rafsun Sheikh</a></li>
+      <li><a href="https://github.com/rafsunsheikh">More projects</a></li>
+    </ul>
+    <p class="c2">Screens and answers on this page are from a real run of the app on the sample document.</p>
+  </div>
+  <div class="legal">
+    <span>Code under the MIT licence. Models and libraries under their own licences, listed above.</span>
+    <a class="btn" href="#top">Back to top</a>
+  </div>
+</footer>
+
+<script>
+document.documentElement.classList.add('js');
+(function(){
+  var tabs=[].slice.call(document.querySelectorAll('.qs [role=tab]'));
+  function pick(t,focus){
+    tabs.forEach(function(x){
+      var on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;
+      document.getElementById(x.getAttribute('aria-controls')).hidden=!on;
+    });
+    if(focus)t.focus();
+  }
+  tabs.forEach(function(t,i){
+    t.tabIndex=i?-1:0;
+    t.addEventListener('click',function(){pick(t)});
+    t.addEventListener('keydown',function(e){
+      var k=e.key,n=null;
+      if(k==='ArrowDown'||k==='ArrowRight')n=tabs[(i+1)%tabs.length];
+      if(k==='ArrowUp'||k==='ArrowLeft')n=tabs[(i+tabs.length-1)%tabs.length];
+      if(k==='Home')n=tabs[0]; if(k==='End')n=tabs[tabs.length-1];
+      if(n){e.preventDefault();pick(n,true)}
+    });
+  });
+  var els=document.querySelectorAll('.rise');
+  if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('in')});return}
+  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{rootMargin:'0px 0px -8% 0px'});
+  els.forEach(function(e){io.observe(e)});
+})();
+</script>
+</body>
+</html>

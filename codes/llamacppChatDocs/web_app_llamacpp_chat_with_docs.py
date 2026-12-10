@@ -13,12 +13,12 @@ from time import sleep
 
 encoding = tiktoken.get_encoding("r50k_base") #context_count = len(encoding.encode(yourtext))
 
-from langchain.text_splitter import TokenTextSplitter
-from langchain_community.document_loaders import TextLoader
+from langchain_text_splitters import TokenTextSplitter
 from langchain_community.vectorstores import FAISS
 from langchain_community.embeddings import LlamaCppEmbeddings
 from langchain_text_splitters import CharacterTextSplitter
 from llama_cpp import Llama
+import rag
 
 st.set_page_config(layout="wide", page_title="LlamaCPP AIO chat with documents")
 
@@ -26,7 +26,7 @@ st.set_page_config(layout="wide", page_title="LlamaCPP AIO chat with documents")
 def create_embeddings():   
 # Set HF API token  and HF repo
     from langchain_community.embeddings import LlamaCppEmbeddings
-    embpath = "/file_path/learning_llm/codes/llamacppChatDocs/models/all-MiniLM-L6-v2.F16.gguf"
+    embpath = rag.EMBED_MODEL_PATH
     embeddings = LlamaCppEmbeddings(model_path=embpath)
     print('loading all-MiniLM-L6-v2.F16.gguf with LlamaCPP...')
     return embeddings
@@ -36,7 +36,7 @@ def create_chat():
 # Set HF API token  and HF repo
     from llama_cpp import Llama
     qwen05b = Llama(
-                model_path='/file_path/learning_llm/codes/llamacppChatDocs/models/qwen2-0_5b-instruct-q8_0.gguf',
+                model_path=rag.CHAT_MODEL_PATH,
                 n_gpu_layers=0,
                 temperature=0.1,
                 top_p = 0.5,
@@ -49,18 +49,14 @@ def create_chat():
     print('loading qwen2-0_5b-instruct-q8_0.gguf with LlamaCPP...')
     return qwen05b
 
-@st.cache_data
-def create_vectorstore_fromTXT(filepath,embeddings):
-    # load a TXT document
-    stringio = StringIO(filepath.getvalue().decode("utf-8"))
-    #loader = TextLoader(filepath)
-    #Create a document and split into chuncks
-    documents = stringio.read()
-    text_splitter = TokenTextSplitter(chunk_size=150, chunk_overlap=0)
-    texts = text_splitter.split_documents(documents)
-    #create the vector store
-    vectorstore = FAISS.from_documents(texts, embeddings)
-    return vectorstore, documents
+@st.cache_resource
+def create_vectorstore(filebytes, filename, _embeddings):
+    # Split the uploaded text into chunks and build the FAISS vector store.
+    # Cached on the file's bytes, so it is built once per document and not
+    # again on every chat message.
+    texts = rag.split_text(filebytes.decode("utf-8"), source=filename)
+    vectorstore = FAISS.from_documents(texts, _embeddings)
+    return vectorstore, texts
 
 # FUNCTION TO LOG ALL CHAT MESSAGES INTO chathistory.txt
 def writehistory(text):
@@ -95,7 +91,6 @@ if "data_uri" not in st.session_state:
 
 st.markdown("# 💬🖼️ Talk to your Documents\n\n### *LlamaCPP Qwen+embeddings*\n\n\n")
 st.markdown('\n---\n', unsafe_allow_html=True)
-st.sidebar.image('https://i.ytimg.com/vi/3H8X8q_XIJU/maxresdefault.jpg')
 llm = create_chat()
 embeddings = create_embeddings()
 
@@ -106,7 +101,11 @@ def resetall():
     # https://discuss.streamlit.io/t/clear-the-file-uploader-after-using-the-file-data/66178/4
     st.session_state.keyimagefile += 1
     st.session_state.chatdocs = 0
-    st.session_state.chatUImessages = [{"role": "system", "content": "You are a Language Model trained to answer questions based solely on the provided text.",}]
+    # Start the on-screen chat again with the greeting. (It used to hold the
+    # system prompt, which was then shown as an assistant message.)
+    st.session_state.chatUImessages = [{"role": "assistant", "content": "Hi there! I am here to assist you with this document. What do you want to know?"}]
+    st.session_state.uploadedDoc = []
+    st.session_state.uploadedText = ''
     st.rerun()
 
 #Function for QnA over a Context - the context is pure string text
@@ -119,38 +118,18 @@ def QwenQnA(messages,question,vectorstore,hits,maxtokens,model):
   model -> llama-cpp-python instance // here is Qwen-0.5b-Chat AI
   RETURNS question, output -> str
   """
-  #docs_and_scores = vectorstore.similarity_search_with_score(question,k=3) #or .similarity_search_with_relevance_scores()
-  retriever = vectorstore.as_retriever(search_type="mmr",search_kwargs={"k": hits})
-  docs = retriever.invoke(question)
-  context = ''
-  for i in docs:
-    context += i.page_content
-  contesto = context.replace('\n\n','')
-  query = question
-  import datetime
+  # A fresh message list is built for every question (see rag.build_messages),
+  # so the prompt with the retrieved context is not added to the chat shown
+  # on screen.
   start = datetime.datetime.now()
-  template = f"""Answer the question based only on the following context:
-[context]
-{contesto}
-[end of context]
-
-Question: {query}
-
-"""
-  messages.append({"role": "user", "content": template})
   with console.status("Qwen-0.5b-Chat AI is working ✅✅✅ ...",spinner="dots12"):
-    output = model.create_chat_completion(
-                    messages=messages,
-                    max_tokens=maxtokens,
-                    stop=["</s>","[/INST]","/INST",'<|eot_id|>','<|end|>'],
-                    temperature = 0.1,
-                    repeat_penalty = 1.4)
+    result, docs = rag.answer(question, vectorstore, hits, maxtokens, model)
     delta = datetime.datetime.now() - start
-    console.print(f"[bright_green bold on black]Question: {query}")
-    console.print(output["choices"][0]["message"]["content"])
+    console.print(f"[bright_green bold on black]Question: {question}")
+    console.print(result)
     console.print(f"Completed in: [bold bright_red]{delta}")
 
-    return output["choices"][0]["message"]["content"], docs  
+    return result, docs  
 
 st.sidebar.write("## Upload a Document :gear:")
 st.markdown('\n\n')
@@ -173,16 +152,9 @@ if file1:
     st.session_state.chatdocs = 1
     st.session_state.docfile = file1
     message1.write('Docfile file selected!')
-    #stringio = StringIO(file1.getvalue().decode("utf-8"))
-    with open(file1.name, mode='wb') as w:
-        w.write(file1.getvalue())
-    loader = TextLoader(file1.name)
-    #Create a document and split into chuncks
-    documents = loader.load()#stringio.read()
-    text_splitter = TokenTextSplitter(chunk_size=150, chunk_overlap=0)
-    texts = text_splitter.split_documents(documents)
-    #create the vector store
-    vectorstore = FAISS.from_documents(texts, embeddings)
+    # Read the upload in memory. Nothing is written to disk, so a file name
+    # sent by the browser can never choose where a file is saved.
+    vectorstore, texts = create_vectorstore(file1.getvalue(), file1.name, embeddings)
     st.session_state.uploadedDoc = vectorstore 
     st.session_state.uploadedText = texts
     #st.session_state.uploadedDoc.save('temp.jpg')

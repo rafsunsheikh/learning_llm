@@ -1,0 +1,9 @@
+streamlit
+rich
+tiktoken
+langchain-core
+langchain-community
+langchain-text-splitters
+llama-cpp-python
+faiss-cpu
+pytest
